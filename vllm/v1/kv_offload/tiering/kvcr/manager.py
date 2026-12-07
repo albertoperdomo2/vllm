@@ -590,8 +590,15 @@ class KVCRSecondaryTierManager(SecondaryTierManager):
                 )
                 continue
             self._jobs_by_op.pop(op_handle, None)
-            positions = job.req_context._offload_key_positions
-            end_token = max((positions.get(key, -1) for key in job.keys), default=-1)
+            ctx = job.req_context
+            end_token = max(
+                (
+                    pos
+                    for key in job.keys
+                    if (pos := ctx.get_offload_key_position(key)) is not None
+                ),
+                default=-1,
+            )
             # Preserve ordering across requests, which may share prefix keys.
             if completed_prefixes and completed_prefixes[-1][0] is job.req_context:
                 end_token = max(end_token, completed_prefixes.pop()[1])
@@ -605,11 +612,7 @@ class KVCRSecondaryTierManager(SecondaryTierManager):
             )
         for req_context, end_token in completed_prefixes:
             # Include earlier resident keys, even when only the tail transferred.
-            positions = req_context._offload_key_positions
-            self._align_sequence(
-                [key for key, position in positions.items() if position <= end_token],
-                req_context,
-            )
+            self._align_sequence(req_context.get_prefix_keys(end_token), req_context)
         results.extend(self._framework_pin_adapter.take_pin_job_results())
         return results
 
@@ -666,12 +669,11 @@ class KVCRSecondaryTierManager(SecondaryTierManager):
                 max(0, computed_tokens - in_flight),
                 max(prompt_tokens, num_tokens - 1),
             )
-        keys = [
-            key
-            for key, position in req_context._offload_key_positions.items()
-            if processed_tokens is None or position <= processed_tokens
-        ]
-        self._align_sequence(keys, req_context, use_current_time=True)
+        self._align_sequence(
+            req_context.get_prefix_keys(processed_tokens),
+            req_context,
+            use_current_time=True,
+        )
         self._kvcr.discard_hint(req_context.req_id)
 
     @override
