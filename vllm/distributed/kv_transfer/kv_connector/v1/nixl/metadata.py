@@ -173,6 +173,8 @@ def compute_nixl_compatibility_hash(
     vllm_config: VllmConfig,
     attn_backend_name: str,
     transfer_mode: str = "pull",
+    *,
+    sparse_conv_alignment: int | None = None,
 ) -> str:
     """Compute compatibility hash for NIXL KV transfer.
 
@@ -186,6 +188,7 @@ def compute_nixl_compatibility_hash(
     - Attention backend
     - EAGLE/MTP configuration that affects transferred state
     - Transfer mode (push vs pull)
+    - Replay alignment for sparse convolution block lists
     - Push mode: the Mamba checkpoint backoff, when enabled
 
     The transfer mode is included because the push (WRITE) and pull (READ)
@@ -229,6 +232,8 @@ def compute_nixl_compatibility_hash(
         # push (WRITE) and pull (READ) connectors are protocol-incompatible
         "transfer_mode": transfer_mode,
     }
+    if sparse_conv_alignment is not None:
+        factors["sparse_conv_alignment"] = sparse_conv_alignment
     # Push mode registers the decoder's blocks at the cut it mirrors before the
     # prefiller computes, so both must agree on the Mamba checkpoint backoff
     # (pull mode follows the prefiller's count). Off, the hash is unchanged.
